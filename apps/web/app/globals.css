@@ -1,0 +1,352 @@
+:root {
+  --paper: #f2f3ed;
+  --ink: #111713;
+  --teal: #16b8aa;
+  --muted: #536057;
+  --lime: #d9ff4a;
+  --panel: #ffffff;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-height: 100dvh;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+button {
+  font: inherit;
+}
+
+.page-shell {
+  width: min(100% - 48px, 1040px);
+  margin-inline: auto;
+}
+
+.topbar,
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.topbar {
+  min-height: 72px;
+  border-bottom: 3px solid var(--ink);
+}
+
+.topbar p,
+.footer {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.wordmark span,
+.local-tag {
+  background: var(--lime);
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.wordmark span {
+  padding: var(--space-1) var(--space-2);
+}
+
+.intro {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding-block: var(--space-12);
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+h1,
+h2,
+p {
+  margin-top: 0;
+}
+
+h1 {
+  margin-bottom: var(--space-3);
+  font-size: clamp(32px, 5vw, 40px);
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+}
+
+h2 {
+  margin-bottom: 0;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+.intro-copy,
+.wallet-copy {
+  margin-bottom: 0;
+  color: var(--muted);
+}
+
+.local-tag {
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-3);
+}
+
+.workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr);
+  gap: var(--space-6);
+  padding-bottom: var(--space-16);
+}
+
+.panel {
+  min-width: 0;
+  border: 3px solid var(--ink);
+  background: var(--panel);
+  box-shadow: 6px 6px var(--ink);
+  padding: var(--space-6);
+}
+
+.panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.service-list {
+  border-top: 2px solid var(--ink);
+}
+
+.service-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.8fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 64px;
+  border-bottom: 1px solid var(--ink);
+}
+
+.service-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.status-mark {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--ink);
+  background: var(--paper);
+}
+
+.status-mark[data-state="ready"] {
+  background: var(--teal);
+}
+
+.status-mark[data-state="error"] {
+  background: var(--ink);
+}
+
+.service-detail,
+.service-state,
+.endpoint,
+.wallet-connected code {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.service-detail {
+  color: var(--muted);
+}
+
+.service-state,
+.connected-label {
+  font-weight: 700;
+}
+
+.inline-message {
+  min-height: 24px;
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.endpoint {
+  display: inline-block;
+  margin-top: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--paper);
+}
+
+.wallet-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.wallet-copy {
+  margin-top: var(--space-3);
+  font-size: 14px;
+}
+
+.button {
+  min-height: 44px;
+  border: 2px solid var(--ink);
+  border-radius: 0;
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+  font-weight: 700;
+  transition: transform 140ms ease-out, background-color 140ms ease-out;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--teal);
+  color: var(--ink);
+}
+
+.button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.button:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 3px;
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.button-primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.button-secondary {
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.connect-button {
+  margin-top: var(--space-6);
+}
+
+.wallet-connected {
+  display: grid;
+  gap: var(--space-3);
+  width: 100%;
+  margin-top: var(--space-6);
+}
+
+.connected-label {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.wallet-connected code {
+  padding: var(--space-2);
+  background: var(--paper);
+  font-size: 13px;
+}
+
+.footer {
+  min-height: 56px;
+  border-top: 1px solid var(--ink);
+}
+
+.footer span:last-child {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .page-shell {
+    width: min(100% - 32px, 560px);
+  }
+
+  .intro {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .workspace-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+    padding-bottom: var(--space-12);
+  }
+
+  .panel {
+    padding: var(--space-4);
+  }
+
+  .service-row {
+    grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1fr);
+  }
+
+  .service-state {
+    grid-column: 2;
+    margin-top: calc(-1 * var(--space-3));
+    padding-bottom: var(--space-3);
+  }
+
+  .connect-button {
+    width: 100%;
+  }
+
+  .footer {
+    align-items: flex-start;
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--space-1);
+    padding-block: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

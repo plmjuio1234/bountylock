@@ -1,0 +1,39 @@
+{
+  "name": "@bountylock/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3001",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 3001",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "doctor": "react-doctor",
+    "db:migrate": "node --env-file-if-exists=../../apps/web/.env.local ../../backend/migrate.mjs",
+    "events:sync": "node --env-file-if-exists=../../apps/web/.env.local ../../backend/sync.mjs"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "5.104.0",
+    "lucide-react": "1.49.0",
+    "next": "16.3.6",
+    "pg": "8.23.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "three": "0.186.1",
+    "viem": "2.56.9",
+    "wagmi": "3.7.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.3",
+    "@types/pg": "8.15.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.186.0",
+    "eslint": "9.39.1",
+    "eslint-config-next": "16.3.6",
+    "react-doctor": "0.9.14",
+    "react-grab": "0.2.0",
+    "react-scan": "0.5.7",
+    "typescript": "5.9.3"
+  }
+}
