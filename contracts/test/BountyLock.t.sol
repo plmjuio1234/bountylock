@@ -40,14 +40,14 @@ contract BountyLockTest {
 
     LocalRewardToken private token;
     BountyLock private escrow;
-    address[3] private reviewers;
+    address[] private reviewers;
 
     function setUp() public {
         reviewers = [REVIEWER_1, REVIEWER_2, REVIEWER_3];
         token = new LocalRewardToken(address(this), 1_000_000 ether);
         escrow = new BountyLock(token);
         token.approve(address(escrow), type(uint256).max);
-        escrow.createProject(PROJECT_ID, reviewers);
+        escrow.createProject(PROJECT_ID, reviewers, 2);
     }
 
     function testFundingAndReservationPreserveProjectAccounting() external {
@@ -66,7 +66,7 @@ contract BountyLockTest {
         FeeOnTransferToken feeToken = new FeeOnTransferToken();
         BountyLock feeEscrow = new BountyLock(feeToken);
         feeToken.approve(address(feeEscrow), 100);
-        feeEscrow.createProject(PROJECT_ID, reviewers);
+        feeEscrow.createProject(PROJECT_ID, reviewers, 2);
 
         vm.expectRevert(BountyLock.UnsupportedTokenBehavior.selector);
         feeEscrow.depositProjectFunds(PROJECT_ID, 100);
@@ -82,18 +82,110 @@ contract BountyLockTest {
         escrow.depositProjectFunds(PROJECT_ID, 1);
 
         vm.expectRevert(BountyLock.InvalidProjectId.selector);
-        escrow.createProject(bytes32(0), reviewers);
+        escrow.createProject(bytes32(0), reviewers, 2);
 
-        address[3] memory zeroReviewer = [REVIEWER_1, address(0), REVIEWER_3];
+        address[] memory zeroReviewer = new address[](3);
+        (zeroReviewer[0], zeroReviewer[1], zeroReviewer[2]) = (REVIEWER_1, address(0), REVIEWER_3);
         vm.expectRevert(BountyLock.InvalidReviewer.selector);
-        escrow.createProject(bytes32("zero-reviewer"), zeroReviewer);
+        escrow.createProject(bytes32("zero-reviewer"), zeroReviewer, 2);
 
-        address[3] memory duplicateReviewer = [REVIEWER_1, REVIEWER_1, REVIEWER_3];
+        address[] memory duplicateReviewer = new address[](3);
+        (duplicateReviewer[0], duplicateReviewer[1], duplicateReviewer[2]) = (REVIEWER_1, REVIEWER_1, REVIEWER_3);
         vm.expectRevert(BountyLock.DuplicateReviewer.selector);
-        escrow.createProject(bytes32("duplicate-reviewer"), duplicateReviewer);
+        escrow.createProject(bytes32("duplicate-reviewer"), duplicateReviewer, 2);
 
         vm.expectRevert(BountyLock.ProjectAlreadyExists.selector);
-        escrow.createProject(PROJECT_ID, reviewers);
+        escrow.createProject(PROJECT_ID, reviewers, 2);
+
+        vm.expectRevert(BountyLock.InvalidReviewerCount.selector);
+        escrow.createProject(bytes32("no-reviewers"), new address[](0), 1);
+
+        vm.expectRevert(BountyLock.InvalidReviewerCount.selector);
+        escrow.createProject(bytes32("too-many"), _reviewers(8), 5);
+
+        vm.expectRevert(BountyLock.InvalidThreshold.selector);
+        escrow.createProject(bytes32("zero-threshold"), reviewers, 0);
+
+        vm.expectRevert(BountyLock.InvalidThreshold.selector);
+        escrow.createProject(bytes32("high-threshold"), reviewers, 4);
+    }
+
+    function testSingleReviewerProjectSettlesOnOneVote() external {
+        bytes32 solo = bytes32("solo");
+        address[] memory one = new address[](1);
+        one[0] = REVIEWER_1;
+        escrow.createProject(solo, one, 1);
+        escrow.depositProjectFunds(solo, 50);
+        escrow.acceptReportAndReserve(solo, REPORT_ID, RESEARCHER, REPORT_HASH, 50, _futureDeadline());
+
+        vm.prank(REVIEWER_1);
+        escrow.castVote(solo, REPORT_ID, true);
+        require(escrow.getReport(solo, REPORT_ID).status == BountyLock.ReportStatus.Paid, "single approval did not pay");
+        require(token.balanceOf(RESEARCHER) == 50, "researcher not paid");
+    }
+
+    function testThreeOfFiveSettlesByConfiguredThreshold() external {
+        bytes32 panel = bytes32("panel");
+        address[] memory five = _reviewers(5);
+        escrow.createProject(panel, five, 3);
+        escrow.depositProjectFunds(panel, 100);
+        escrow.acceptReportAndReserve(panel, REPORT_ID, RESEARCHER, REPORT_HASH, 30, _futureDeadline());
+
+        vm.prank(five[0]);
+        escrow.castVote(panel, REPORT_ID, true);
+        vm.prank(five[1]);
+        escrow.castVote(panel, REPORT_ID, true);
+        vm.prank(five[2]);
+        escrow.castVote(panel, REPORT_ID, false);
+        require(escrow.getReport(panel, REPORT_ID).status == BountyLock.ReportStatus.Pending, "settled before threshold");
+
+        vm.prank(five[3]);
+        escrow.castVote(panel, REPORT_ID, true);
+        require(escrow.getReport(panel, REPORT_ID).status == BountyLock.ReportStatus.Paid, "threshold approval did not pay");
+        require(escrow.getProject(panel).threshold == 3, "threshold not stored");
+    }
+
+    function testThreeOfFiveRejectsOnceApprovalIsImpossible() external {
+        bytes32 panel = bytes32("panel-reject");
+        address[] memory five = _reviewers(5);
+        escrow.createProject(panel, five, 3);
+        escrow.depositProjectFunds(panel, 100);
+        escrow.acceptReportAndReserve(panel, REPORT_ID, RESEARCHER, REPORT_HASH, 30, _futureDeadline());
+
+        vm.prank(five[0]);
+        escrow.castVote(panel, REPORT_ID, false);
+        vm.prank(five[1]);
+        escrow.castVote(panel, REPORT_ID, false);
+        require(escrow.getReport(panel, REPORT_ID).status == BountyLock.ReportStatus.Pending, "rejected while approval possible");
+
+        vm.prank(five[2]);
+        escrow.castVote(panel, REPORT_ID, false);
+        BountyLock.Project memory project = escrow.getProject(panel);
+        require(escrow.getReport(panel, REPORT_ID).status == BountyLock.ReportStatus.Rejected, "impossible approval not rejected");
+        require(project.availableBalance == 100 && project.reservedBalance == 0, "reserve not released");
+    }
+
+    function testExpireReportReleasesReserveOnlyAfterDeadline() external {
+        _fundAndAccept(100, 40);
+        vm.expectRevert(BountyLock.DeadlineNotReached.selector);
+        escrow.expireReport(PROJECT_ID, REPORT_ID);
+
+        vm.prank(REVIEWER_1);
+        escrow.castVote(PROJECT_ID, REPORT_ID, true);
+        vm.warp(uint256(escrow.getReport(PROJECT_ID, REPORT_ID).deadline) + 1);
+        vm.prank(address(0xBAD));
+        escrow.expireReport(PROJECT_ID, REPORT_ID);
+
+        BountyLock.Project memory project = escrow.getProject(PROJECT_ID);
+        require(escrow.getReport(PROJECT_ID, REPORT_ID).status == BountyLock.ReportStatus.Expired, "report not expired");
+        require(project.availableBalance == 100 && project.reservedBalance == 0, "expiry did not release reserve");
+        require(token.balanceOf(RESEARCHER) == 0, "expiry paid researcher");
+
+        vm.expectRevert(BountyLock.ReportNotPending.selector);
+        vm.prank(REVIEWER_2);
+        escrow.castVote(PROJECT_ID, REPORT_ID, true);
+        vm.expectRevert(BountyLock.ReportNotPending.selector);
+        escrow.expireReport(PROJECT_ID, REPORT_ID);
     }
 
     function testZeroAndDuplicateReportInputsRevert() external {
@@ -203,7 +295,7 @@ contract BountyLockTest {
 
     function testProjectsKeepBalancesAndReportsIsolated() external {
         bytes32 otherProject = bytes32("project-b");
-        escrow.createProject(otherProject, reviewers);
+        escrow.createProject(otherProject, reviewers, 2);
         escrow.depositProjectFunds(PROJECT_ID, 100);
         escrow.depositProjectFunds(otherProject, 25);
         escrow.acceptReportAndReserve(PROJECT_ID, REPORT_ID, RESEARCHER, REPORT_HASH, 40, _futureDeadline());
@@ -226,7 +318,7 @@ contract BountyLockTest {
         uint256 funding = uint256(funded) % 1e18 + 1;
         uint256 reserve = uint256(requested) % funding + 1;
         bytes32 fuzzProject = bytes32("fuzz-project");
-        escrow.createProject(fuzzProject, reviewers);
+        escrow.createProject(fuzzProject, reviewers, 2);
         escrow.depositProjectFunds(fuzzProject, funding);
         escrow.acceptReportAndReserve(fuzzProject, REPORT_ID, RESEARCHER, REPORT_HASH, reserve, _futureDeadline());
         _voteTwice(fuzzProject, REPORT_ID, false);
@@ -246,6 +338,11 @@ contract BountyLockTest {
             escrow.reportKey(PROJECT_ID, REPORT_ID) != escrow.reportKey(otherProject, REPORT_ID),
             "report key is not project scoped"
         );
+    }
+
+    function _reviewers(uint256 count) private pure returns (address[] memory list) {
+        list = new address[](count);
+        for (uint256 i; i < count; ++i) list[i] = address(uint160(0x1000 + i));
     }
 
     function _fundAndAccept(uint256 funding, uint256 amount) private {
