@@ -1,0 +1,29 @@
+{
+  "name": "bountylock-local-workspace",
+  "private": true,
+  "packageManager": "npm@12.1.0",
+  "engines": {
+    "node": "26.9.0",
+    "npm": "12.1.0"
+  },
+  "workspaces": [
+    "apps/web"
+  ],
+  "devDependencies": {
+    "playwright-core": "1.63.0"
+  },
+  "scripts": {
+    "dev": "npm --workspace apps/web run dev",
+    "build": "npm --workspace apps/web run build",
+    "start": "npm --workspace apps/web run start",
+    "lint": "npm --workspace apps/web run lint",
+    "typecheck": "npm --workspace apps/web run typecheck",
+    "db:migrate": "node --env-file-if-exists=apps/web/.env.local backend/migrate.mjs",
+    "events:sync": "node --env-file-if-exists=apps/web/.env.local backend/sync.mjs",
+    "test:backend": "node --test backend/tests/*.test.mjs",
+    "test:integration": "node backend/tests/integration.mjs",
+    "test:product:ui": "node --env-file-if-exists=apps/web/.env.local backend/tests/product-ui.mjs",
+    "workspace:fixture": "node --env-file-if-exists=apps/web/.env.local backend/tests/workspace-fixture.mjs",
+    "test": "npm run test:backend && forge test --root contracts"
+  }
+}
