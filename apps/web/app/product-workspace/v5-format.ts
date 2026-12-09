@@ -77,6 +77,8 @@ export function statusTone(status: string): StatusTone | null {
       return { label: "승인", tone: "pa" };
     case "rejected":
       return { label: "반려", tone: "rj" };
+    case "expired":
+      return { label: "기한 만료", tone: "rj" };
     default:
       return null;
   }

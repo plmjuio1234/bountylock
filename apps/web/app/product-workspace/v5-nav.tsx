@@ -16,6 +16,7 @@ export function V5Nav({ model }: { model: WorkspaceModel }) {
       {authStatus === "ready" ? <SectionNav model={model} /> : (
         <nav aria-label="주요 메뉴">
           <a href="#workspace">제보함</a>
+          <a href="#board">공개 보드</a>
           <a href="#workspace">에스크로</a>
           <a href="#workspace">프로젝트 설정</a>
         </nav>
@@ -54,6 +55,7 @@ export function SectionNav({ model, className }: { model: WorkspaceModel; classN
   return (
     <nav aria-label="주요 메뉴" className={className}>
       {item("inbox", "제보함")}
+      {item("board", "공개 보드")}
       {selectedProject && canSeeProjectFinance ? item("funds", "에스크로") : null}
       {selectedProject && isOwner ? item("settings", "프로젝트 설정") : null}
     </nav>

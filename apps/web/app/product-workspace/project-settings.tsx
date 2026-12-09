@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Button, Input, Panel } from "../../components/ui";
-import { Project, formatDate, errorMessage } from "./shared";
+import { Project, type ProjectCategory, formatDate, errorMessage, projectCategories } from "./shared";
 
 export function ProjectSettings({
   busy,
@@ -13,13 +13,15 @@ export function ProjectSettings({
 }: {
   busy: boolean;
   error: string | null;
-  onSave: (values: Pick<Project, "title" | "description" | "conditions">) => void;
+  onSave: (values: Pick<Project, "title" | "description" | "conditions" | "category" | "isPublic">) => void;
   project: Project;
   status: string | null;
 }) {
   const [title, setTitle] = useState(() => project.title);
   const [description, setDescription] = useState(() => project.description);
   const [conditions, setConditions] = useState(() => JSON.stringify(project.conditions, null, 2));
+  const [category, setCategory] = useState<ProjectCategory>(() => project.category);
+  const [isPublic, setIsPublic] = useState(() => project.isPublic);
   const [error, setError] = useState<string | null>(null);
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -30,7 +32,7 @@ export function ProjectSettings({
         throw new Error("조건은 JSON 객체여야 합니다.");
       }
       setError(null);
-      onSave({ title: title.trim(), description, conditions: parsed as Record<string, unknown> });
+      onSave({ title: title.trim(), description, conditions: parsed as Record<string, unknown>, category, isPublic });
     } catch (caught) {
       setError(errorMessage(caught));
     }
@@ -48,7 +50,7 @@ export function ProjectSettings({
           <dd><code>{project.owner}</code></dd>
         </div>
         <div>
-          <dt>지정 검토자</dt>
+          <dt>지정 검토자 · {project.reviewers.length}명 중 {project.threshold}명 승인 시 지급</dt>
           <dd>
             <ol className="bl-product__reviewer-addresses">
               {project.reviewers.map((reviewer, index) => (
@@ -66,6 +68,18 @@ export function ProjectSettings({
         </div>
       </dl>
       <form className="bl-product__form" onSubmit={submit}>
+        <label className="bl-product__textarea-label">
+          서비스 유형
+          <select onChange={(event) => setCategory(event.target.value as ProjectCategory)} value={category}>
+            {(Object.keys(projectCategories) as ProjectCategory[]).map((key) => (
+              <option key={key} value={key}>{projectCategories[key].label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="bl-product__check">
+          <input checked={isPublic} onChange={(event) => setIsPublic(event.target.checked)} type="checkbox" />
+          공개 보드에 게시
+        </label>
         <Input
           label="프로젝트 이름"
           maxLength={160}

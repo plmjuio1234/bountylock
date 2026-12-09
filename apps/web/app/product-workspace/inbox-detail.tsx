@@ -73,7 +73,7 @@ function DetailContent({ model, onOpenAccept }: { model: WorkspaceModel; onOpenA
 }
 
 function ReportPanel({ model, onOpenAccept }: { model: WorkspaceModel; onOpenAccept: () => void }) {
-  const { runtime, historyRemote, reportHistoryKey, hasVotedOnSelectedReport, isOwner, isReviewer, transactionBusy, transactionRecovery, acceptAmount, setAcceptAmount, acceptDeadline, setAcceptDeadline, selectedProject, reportDetail, reports, voteOnReport } = model;
+  const { runtime, address, historyRemote, reportHistoryKey, hasVotedOnSelectedReport, isOwner, isReviewer, transactionBusy, transactionRecovery, acceptAmount, setAcceptAmount, acceptDeadline, setAcceptDeadline, selectedProject, reportDetail, reports, voteOnReport, expireReport } = model;
   if (!reportDetail || !selectedProject) return null;
   const { report } = reportDetail;
   const decimals = runtime.token.decimals;
@@ -82,6 +82,9 @@ function ReportPanel({ model, onOpenAccept }: { model: WorkspaceModel; onOpenAcc
   const historyReady = historyRemote?.key === reportHistoryKey && historyRemote.status === "ready";
   const canAccept = isOwner && report.status === "submitted";
   const canVote = isReviewer && report.status === "pending" && historyReady && !hasVotedOnSelectedReport;
+  const isAuthor = Boolean(address) && report.author.toLowerCase() === address?.toLowerCase();
+  const deadlinePassed = report.deadline !== null && Number(report.deadline) * 1000 < model.now;
+  const canExpire = report.status === "pending" && deadlinePassed && (isOwner || isReviewer || isAuthor);
   const locked = transactionBusy || Boolean(transactionRecovery);
   const amount = parsedAmount(acceptAmount, decimals);
   const totals = escrowTotals(selectedProject, reports);
@@ -97,7 +100,7 @@ function ReportPanel({ model, onOpenAccept }: { model: WorkspaceModel; onOpenAcc
         <div><dt>제보자</dt><dd><span className="mono" title={report.author}>{shortAddress(report.author)}</span></dd></div>
         <div><dt>{agreed ? "합의 보상" : "요청 보상"}</dt><dd className="num">{agreed ?? "합의 전"}</dd></div>
         {report.status.toLowerCase() === "pending" ? (
-          <div><dt>투표</dt><dd className="num">승인 {report.approvals} · 반려 {report.rejections}</dd></div>
+          <div><dt>투표</dt><dd className="num">승인 {report.approvals}/{selectedProject.threshold} · 반려 {report.rejections}</dd></div>
         ) : null}
         {report.deadline ? (
           <div><dt>검토 목표 시각</dt><dd>{deadlineFormatter.format(new Date(Number(report.deadline) * 1000))} KST</dd></div>
@@ -133,7 +136,9 @@ function ReportPanel({ model, onOpenAccept }: { model: WorkspaceModel; onOpenAcc
       ) : agreed ? (
         <div className="sh-lock">
           <LockGlyph />
-          {report.status.toLowerCase() === "paid" ? "지급 완료" : "에스크로에 잠긴 보상"}
+          {report.status.toLowerCase() === "paid"
+            ? "지급 완료"
+            : report.status.toLowerCase() === "expired" ? "기한 만료로 예약 해제" : "에스크로에 잠긴 보상"}
           <span className="num">{agreed}</span>
         </div>
       ) : null}
@@ -142,6 +147,14 @@ function ReportPanel({ model, onOpenAccept }: { model: WorkspaceModel; onOpenAcc
           <button className="btn ac" disabled={locked} onClick={() => void voteOnReport(report, true)} type="button">승인 투표</button>
           <button className="ghost" disabled={locked} onClick={() => void voteOnReport(report, false)} type="button">반려 투표</button>
         </div>
+      ) : null}
+      {canExpire ? (
+        <>
+          <p className="hint">검토 목표 시각이 지났지만 승인 기준에 닿지 않았습니다. 만료 정산하면 예약된 보상이 프로젝트 예약 가능 잔액으로 돌아갑니다.</p>
+          <div className="acts">
+            <button className="ghost" disabled={locked} onClick={() => void expireReport(report)} type="button">기한 만료 정산</button>
+          </div>
+        </>
       ) : null}
       <ReportReviewers model={model} />
       <ReportAttachments model={model} />
@@ -157,7 +170,7 @@ function ReportReviewers({ model }: { model: WorkspaceModel }) {
   const historyLoading = historyRemote?.key !== reportHistoryKey || historyRemote.status === "loading";
   return (
     <section aria-labelledby="report-reviewers-title" className="dsec">
-      <h3 id="report-reviewers-title">지정 검토자 (3명)</h3>
+      <h3 id="report-reviewers-title">지정 검토자 ({selectedProject.reviewers.length}명 중 {selectedProject.threshold}명 승인 시 지급)</h3>
       <dl className="meta">
         {selectedProject.reviewers.map((reviewer, index) => {
           const vote = historyLoading || historyError
