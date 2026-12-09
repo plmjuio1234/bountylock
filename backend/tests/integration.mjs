@@ -318,6 +318,10 @@ let counts = { auth: 0, privacy: 0, attachments: 0, chainActions: 0, syncRestart
     baseRequest("/api/sync", { method: "POST", auth: ownerAuth }),
   ]);
   assert.deepEqual(concurrentSync.map((result) => result.response.status), [200, 200]);
+  await fetch(rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "evm_mine", params: [] }) });
+  const anonymousBoard = await baseRequest("/api/board");
+  assert.equal(anonymousBoard.response.status, 200, `Signed-out visitors must read the board while the projection lags: ${JSON.stringify(anonymousBoard.body)}`);
+  assert.ok(!anonymousBoard.body.projects.some((project) => project.id === projectId), "Private projects must stay off the public board.");
   assert.equal(concurrentSync[0].body.cursor, concurrentSync[1].body.cursor, "concurrent API sync calls must finish on the same canonical cursor");
   runSync();
   const removedProjectCatalog = await baseRequest("/api/projects/discover", { auth: researcherAuth });
@@ -336,7 +340,7 @@ let counts = { auth: 0, privacy: 0, attachments: 0, chainActions: 0, syncRestart
   const externalProjectId = keccak256(toHex(`external-project-${randomBytes(8).toString("hex")}`));
   const externalCreation = await sendPrepared(stranger, {
     to: contractAddress,
-    data: encodeFunctionData({ abi: bountyLockAbi, functionName: "createProject", args: [externalProjectId, reviewers] }),
+    data: encodeFunctionData({ abi: bountyLockAbi, functionName: "createProject", args: [externalProjectId, reviewers, 2] }),
   });
   const externalSync = spawnSync(process.execPath, ["backend/sync.mjs"], { cwd: root, env: process.env, encoding: "utf8" });
   assert.equal(externalSync.status, 0, `Unassociated ProjectCreated sync failed (status=${externalSync.status}):\n${externalSync.stdout}\n${externalSync.stderr}`);

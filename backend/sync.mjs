@@ -14,6 +14,9 @@ const eventAbi = bountyLockAbi.filter((item) => item.type === "event");
 const uintString = (value) => String(value);
 const serialize = (value) => JSON.stringify(value, (_key, item) => typeof item === "bigint" ? item.toString() : item);
 const equalAddress = (left, right) => left.toLowerCase() === right.toLowerCase();
+const sameReviewers = (chainList, stored) => chainList.length === stored.length &&
+  chainList.every((address, i) => equalAddress(address, stored[i]));
+const settledStatus = { 2: "paid", 3: "rejected", 4: "expired" };
 
 async function markReset(reason) {
   await db().query(
@@ -63,14 +66,15 @@ async function applyEvents(client, events, fromBlock, toBlock) {
     }
 
     if (decoded.eventName === "ProjectCreated") {
-      const project = await client.query("SELECT owner, reviewers FROM projects WHERE project_id = $1 FOR UPDATE", [bytes32(projectId)]);
+      const project = await client.query("SELECT owner, reviewers, threshold FROM projects WHERE project_id = $1 FOR UPDATE", [bytes32(projectId)]);
       if (!project.rowCount) {
         await setProjection(log, "unassociated", "Project metadata is not registered.");
         continue;
       }
       if (!equalAddress(project.rows[0].owner, payload.owner) ||
-          [payload.reviewer0, payload.reviewer1, payload.reviewer2].some((address, i) => !equalAddress(address, project.rows[0].reviewers[i]))) {
-        await setProjection(log, "quarantined", "ProjectCreated does not match registered owner or reviewers.");
+          !sameReviewers(payload.reviewers, project.rows[0].reviewers) ||
+          Number(payload.threshold) !== Number(project.rows[0].threshold)) {
+        await setProjection(log, "quarantined", "ProjectCreated does not match registered owner, reviewers, or threshold.");
         continue;
       }
       projects.set(projectId, bytes32(projectId));
@@ -147,7 +151,7 @@ async function applyEvents(client, events, fromBlock, toBlock) {
       voteEvents.push({ projectId, reportId, reviewer: payload.reviewer, approved: payload.approved });
     } else if (decoded.eventName === "ReportSettled") {
       const report = await client.query("SELECT author, on_chain_amount, status FROM reports WHERE project_id = $1 AND report_id = $2 FOR UPDATE", [bytes32(projectId), bytes32(reportId)]);
-      const expectedStatus = Number(payload.status) === 2 ? "paid" : Number(payload.status) === 3 ? "rejected" : null;
+      const expectedStatus = settledStatus[Number(payload.status)] ?? null;
       if (!report.rowCount) {
         await setProjection(log, "unassociated", "Confidential report metadata is not registered.");
         continue;
@@ -168,7 +172,7 @@ async function applyEvents(client, events, fromBlock, toBlock) {
     const state = await publicClient.readContract({ address: settings.contractAddress, abi: bountyLockAbi, functionName: "getProject", args: [projectId], blockNumber: toBlock });
     const result = await client.query("SELECT owner, reviewers FROM projects WHERE project_id = $1", [binaryId]);
     if (!result.rowCount || !state.exists || !equalAddress(state.owner, result.rows[0].owner) ||
-        state.reviewers.some((address, i) => !equalAddress(address, result.rows[0].reviewers[i]))) {
+        !sameReviewers(state.reviewers, result.rows[0].reviewers)) {
       throw new Error(`On-chain project state does not match the event projection for ${projectId}.`);
     }
     await client.query(
@@ -186,7 +190,7 @@ async function applyEvents(client, events, fromBlock, toBlock) {
         state.approvals !== Number(result.rows[0].approvals) || state.rejections !== Number(result.rows[0].rejections)) {
       throw new Error(`On-chain report state does not match the event projection for ${reportId}.`);
     }
-    const projectedStatus = ["none", "pending", "paid", "rejected"][state.status];
+    const projectedStatus = ["none", "pending", "paid", "rejected", "expired"][state.status];
     if (result.rows[0].status !== projectedStatus) throw new Error(`On-chain report status does not match the event projection for ${reportId}.`);
   }
   for (const vote of voteEvents) {
