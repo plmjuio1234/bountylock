@@ -20,10 +20,11 @@ The Next.js Node runtime serves these routes under `/api`. JSON and private atta
 | `GET /api/runtime-config` | Configured chain ID, safe RPC URL, escrow/token addresses and live token metadata | Unauthenticated; no-store |
 | `POST /api/sync` | Canonical event cursor and collector summary | Session and CSRF |
 | `GET /api/projects` | Owned, assigned, or authored projects; treasury values only for owners/reviewers | Session; current sync cursor required |
-| `POST /api/projects/prepare` | `{projectId, reviewers:[address,address,address]}` → unsigned `createProject` call | Session |
-| `POST /api/projects` | `{projectId, reviewers, title, description?, conditions, txHash}` → verified project metadata | Authenticated transaction sender must be on-chain owner |
+| `GET /api/board?category=...` | Public projects: category, title, description, reviewer count, threshold, submission count; no reviewer addresses, balances, or report content | Unauthenticated; current sync cursor required |
+| `POST /api/projects/prepare` | `{projectId, reviewers:[1..7 addresses], threshold?}` → unsigned `createProject` call; threshold defaults to a simple majority | Session |
+| `POST /api/projects` | `{projectId, reviewers, threshold?, category?, isPublic?, title, description?, conditions, txHash}` → verified project metadata; category is `bug_bounty` (default), `contest`, `delivery`, or `bounty_request` | Authenticated transaction sender must be on-chain owner |
 | `GET /api/projects/{projectId}` | Metadata, projected balances, report status counts | Owner or assigned reviewer; current sync cursor required |
-| `PATCH /api/projects/{projectId}` | Any subset of `{title, description, conditions}` | Owner |
+| `PATCH /api/projects/{projectId}` | Any subset of `{title, description, conditions, category, isPublic}` | Owner |
 | `GET /api/projects/{projectId}/reports?query=...` | Authorized summaries; search matches title and confidential text server-side | Owner/reviewer or report author; author sees own reports only |
 | `POST /api/projects/{projectId}/reports` | `{title, text, reportId?}` → private report ID and content digest; same ID/data recovers the existing row | Authenticated wallet; project must exist |
 | `POST /api/reports/{reportId}/attachments` | Multipart `file` → private attachment ID | Report author, owner, or assigned reviewer |
@@ -34,6 +35,7 @@ The Next.js Node runtime serves these routes under `/api`. JSON and private atta
 | `POST /api/projects/{projectId}/transactions/withdraw` | `{amount}` → unsigned `withdrawAvailable` call | Project owner |
 | `POST /api/reports/{reportId}/transactions/accept` | `{amount, deadline}` → unsigned `acceptReportAndReserve` call and owner agreement intent | Project owner; submitted report only |
 | `POST /api/reports/{reportId}/transactions/vote` | `{approved:boolean}` → unsigned `castVote` call | Assigned reviewer |
+| `POST /api/reports/{reportId}/transactions/expire` | `{}` → unsigned `expireReport` call | Report author, owner, or assigned reviewer; pending report past its deadline |
 | `GET /api/health` | PostgreSQL and configured chain health | Unauthenticated |
 
 Project and report IDs are nonzero `bytes32` hex values. Amounts are positive token base-unit integers. Report hashes use `keccak256(UTF-8(title + "\n" + text))`. Report text and attachment bytes are private; list responses omit them. Unauthorized and unknown report details return the same `404`.

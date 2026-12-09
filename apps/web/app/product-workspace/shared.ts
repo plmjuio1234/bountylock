@@ -2,10 +2,64 @@ import { formatUnits } from "viem";
 import { type StatusKind } from "../../components/ui";
 import { ApiRequestError } from "../../lib/api";
 
+export type ProjectCategory = "bug_bounty" | "contest" | "delivery" | "bounty_request";
+
+export const MAX_REVIEWERS = 7;
+
+export const projectCategories: Record<ProjectCategory, { label: string; item: string; template: Record<string, unknown> }> = {
+  bug_bounty: {
+    label: "버그 바운티",
+    item: "제보",
+    template: { scope: "스마트 컨트랙트와 웹 서비스", severity: ["critical", "high", "medium"], disclosure: "수락 전 공개 금지" },
+  },
+  contest: {
+    label: "공모전 심사",
+    item: "응모작",
+    template: { criteria: ["완성도", "창의성", "실현 가능성"], submission: "PDF 또는 링크", prize: "심사 통과작 지급" },
+  },
+  delivery: {
+    label: "외주 납품 검수",
+    item: "납품물",
+    template: { deliverables: ["최종 결과물", "소스 코드"], acceptance: "요구사항 명세 충족", revisions: 2 },
+  },
+  bounty_request: {
+    label: "현상 의뢰",
+    item: "결과물",
+    template: { goal: "해결할 문제", proof: "결과 증빙 자료", reward: "첫 승인 결과물에 지급" },
+  },
+};
+
+export function majorityThreshold(reviewerCount: number) {
+  return Math.floor(reviewerCount / 2) + 1;
+}
+
+export type ProjectFields = {
+  title: string;
+  description: string;
+  conditions: string;
+  reviewers: { key: string; address: string }[];
+  threshold: number;
+  category: ProjectCategory;
+  isPublic: boolean;
+};
+
+export const emptyProjectFields: ProjectFields = {
+  title: "",
+  description: "",
+  conditions: JSON.stringify(projectCategories.bug_bounty.template, null, 2),
+  reviewers: [{ key: "reviewer-1", address: "" }, { key: "reviewer-2", address: "" }, { key: "reviewer-3", address: "" }],
+  threshold: 2,
+  category: "bug_bounty",
+  isPublic: true,
+};
+
 export type Project = {
   id: string;
   owner: string;
   reviewers: string[];
+  threshold: number;
+  category: ProjectCategory;
+  isPublic: boolean;
   title: string;
   description: string;
   conditions: Record<string, unknown>;
@@ -57,12 +111,17 @@ export type RemoteState<T> =
   | { key: string; status: "ready"; data: T }
   | { key: string; status: "error"; error: string };
 
-export type WorkspaceSection = "inbox" | "settings" | "funds";
+export type WorkspaceSection = "inbox" | "settings" | "funds" | "board";
+
+export type BoardProject = Omit<Project, "reviewers"> & { reviewerCount: number; submissionCount: number };
 
 export type ProjectDraft = {
   projectId: `0x${string}`;
   txHash: `0x${string}`;
-  reviewers: [`0x${string}`, `0x${string}`, `0x${string}`];
+  reviewers: `0x${string}`[];
+  threshold: number;
+  category: ProjectCategory;
+  isPublic: boolean;
   title: string;
   description: string;
   conditions: Record<string, unknown>;
@@ -135,6 +194,8 @@ export function reportState(value: string): { label: string; kind: StatusKind } 
       return { label: value.toLowerCase() === "paid" ? "지급 완료" : "승인", kind: "approved" };
     case "rejected":
       return { label: "반려", kind: "rejected" };
+    case "expired":
+      return { label: "기한 만료", kind: "rejected" };
     default:
       return null;
   }

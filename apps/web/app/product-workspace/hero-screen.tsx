@@ -2,6 +2,7 @@
 
 import { Vault } from "../../components/v5/vault";
 import { AuthGate } from "./auth-gate";
+import { PublicBoard } from "./public-board";
 import { shortAddress } from "./shared";
 import type { WorkspaceModel } from "./use-workspace-model";
 
@@ -13,13 +14,13 @@ export function HeroScreen({ model }: { model: WorkspaceModel }) {
     <main>
       <section aria-labelledby="hero-title" className="hero">
         <div className="side">
-          <h1 className="rise" id="hero-title">제보를 수락하면<br />보상이 컨트랙트에<br /><em>먼저 묶입니다.</em></h1>
+          <h1 className="rise" id="hero-title">결과물을 수락하면<br />보상이 컨트랙트에<br /><em>먼저 묶입니다.</em></h1>
           <p className="rise d1">
-            <b>BountyLock</b>은 스마트 컨트랙트 보안 제보를 받는 프로젝트용 도구입니다. 수락한 제보의 보상은 에스크로에 예약되고, 검토자 3명 중 2명이 승인하면 제보자에게 지급됩니다.
+            <b>BountyLock</b>은 버그 바운티, 공모전 심사, 외주 납품 검수처럼 결과물을 검토하고 보상하는 일에 쓰는 에스크로 서비스입니다. 수락한 제출물의 보상은 컨트랙트에 먼저 예약되고, 주최자가 정한 검토자 N명 중 M명이 승인하면 제출자에게 지급됩니다.
           </p>
           <div className="cta rise d2">
             <a className="btn" href="#workspace">제보함 열기</a>
-            <a className="tl" href="#workspace">수락 화면 보기 <span aria-hidden="true">→</span></a>
+            <a className="tl" href="#board">공개 보드 보기 <span aria-hidden="true">→</span></a>
           </div>
         </div>
         <Vault className="rise d2" label="유리 자물쇠 안에 BLT 코인이 쌓여 있고, 예약 가능 코인이 보상 예약 칸으로 옮겨 가 잠기는 장면">
@@ -34,6 +35,8 @@ export function HeroScreen({ model }: { model: WorkspaceModel }) {
           </ul>
         </Vault>
       </section>
+
+      <PublicBoard />
 
       <div className="stage" id="workspace">
         <div aria-hidden="true" className="beam" />

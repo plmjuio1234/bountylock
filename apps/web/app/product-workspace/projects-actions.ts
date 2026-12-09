@@ -1,6 +1,6 @@
 import { keccak256, toBytes, toHex } from "viem";
 import { apiRequest } from "../../lib/api";
-import { Project, ProjectDraft, shortAddress, errorMessage } from "./shared";
+import { MAX_REVIEWERS, Project, ProjectDraft, emptyProjectFields, shortAddress, errorMessage } from "./shared";
 
 import type { WorkspaceState } from "./use-workspace-state";
 import type { TransactionsActions } from "./transactions-actions";
@@ -36,6 +36,9 @@ async function registerCreatedProject(draft: ProjectDraft) {
         projectId: draft.projectId,
         txHash: draft.txHash,
         reviewers: draft.reviewers,
+        threshold: draft.threshold,
+        category: draft.category,
+        isPublic: draft.isPublic,
         title: draft.title,
         description: draft.description,
         conditions: draft.conditions,
@@ -47,7 +50,7 @@ async function registerCreatedProject(draft: ProjectDraft) {
     setProjectDraft(null);
     setProjectActionStatus("프로젝트 생성과 서버 등록을 확인했습니다.");
     recordTransactionStage("프로젝트 생성 및 서버 등록 완료");
-    setProjectFields({ title: "", description: "", conditions: "{}", reviewers: ["", "", ""] });
+    setProjectFields(emptyProjectFields);
     setRefreshVersion((version) => version + 1);
   }
 
@@ -56,11 +59,17 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
     if (!currentSession?.csrfToken || !address || !identity || chainId !== runtime.chainId || !publicClient) return;
     setProjectActionError(null);
     setProjectActionStatus(null);
-    const reviewers = projectFields.reviewers.map((value) => value.trim()) as ProjectDraft["reviewers"];
-    if (!projectFields.title.trim() || reviewers.some((value) => !/^0x[0-9a-fA-F]{40}$/.test(value)) ||
-        new Set(reviewers.map((value) => value.toLowerCase())).size !== 3 ||
+    const reviewers = projectFields.reviewers.map(({ address }) => address.trim()) as ProjectDraft["reviewers"];
+    const { threshold } = projectFields;
+    if (!projectFields.title.trim() || reviewers.length < 1 || reviewers.length > MAX_REVIEWERS ||
+        reviewers.some((value) => !/^0x[0-9a-fA-F]{40}$/.test(value)) ||
+        new Set(reviewers.map((value) => value.toLowerCase())).size !== reviewers.length ||
         reviewers.some((value) => /^0x0{40}$/i.test(value))) {
-      setProjectActionError("프로젝트 이름과 서로 다른 검토자 지갑 주소 세 개를 입력해 주세요.");
+      setProjectActionError(`프로젝트 이름과 서로 다른 검토자 지갑 주소를 1~${MAX_REVIEWERS}개 입력해 주세요.`);
+      return;
+    }
+    if (!Number.isInteger(threshold) || threshold < 1 || threshold > reviewers.length) {
+      setProjectActionError("승인 기준은 1명부터 검토자 수까지 정할 수 있습니다.");
       return;
     }
     let conditions: Record<string, unknown>;
@@ -75,6 +84,9 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
     const draft: Omit<ProjectDraft, "txHash"> = {
       projectId: keccak256(toHex(toBytes(crypto.randomUUID()))),
       reviewers,
+      threshold,
+      category: projectFields.category,
+      isPublic: projectFields.isPublic,
       title: projectFields.title.trim(),
       description: projectFields.description,
       conditions,
@@ -89,7 +101,7 @@ async function createProject(event: React.FormEvent<HTMLFormElement>) {
         method: "POST",
         csrfToken: currentSession.csrfToken,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: draft.projectId, reviewers }),
+        body: JSON.stringify({ projectId: draft.projectId, reviewers, threshold }),
       });
       if (identityRef.current !== identity) throw new Error("지갑 계정이나 네트워크가 바뀌어 프로젝트 생성을 중단했습니다.");
       setProjectActionStatus("지갑에서 프로젝트 생성 서명을 요청했습니다.");
@@ -121,7 +133,7 @@ async function recoverProjectCreation() {
     }
   }
 
-async function saveProjectMetadata(values: Pick<Project, "title" | "description" | "conditions">) {
+async function saveProjectMetadata(values: Pick<Project, "title" | "description" | "conditions" | "category" | "isPublic">) {
     if (!selectedProject || !currentSession?.csrfToken) return;
     setProjectActionError(null);
     setProjectActionStatus("프로젝트 정보 저장 중");

@@ -11,7 +11,8 @@ contract BountyLock {
         None,
         Pending,
         Paid,
-        Rejected
+        Rejected,
+        Expired
     }
 
     enum Vote {
@@ -22,7 +23,8 @@ contract BountyLock {
 
     struct Project {
         address owner;
-        address[3] reviewers;
+        address[] reviewers;
+        uint8 threshold;
         uint256 availableBalance;
         uint256 reservedBalance;
         bool exists;
@@ -45,6 +47,9 @@ contract BountyLock {
     error InvalidReportHash();
     error InvalidReviewer();
     error DuplicateReviewer();
+    error InvalidReviewerCount();
+    error InvalidThreshold();
+    error DeadlineNotReached();
     error ProjectAlreadyExists();
     error ProjectNotFound();
     error ReportAlreadyExists();
@@ -59,7 +64,7 @@ contract BountyLock {
     error UnsupportedTokenBehavior();
     error ReentrantCall();
 
-    event ProjectCreated(bytes32 indexed projectId, address indexed owner, address reviewer0, address reviewer1, address reviewer2);
+    event ProjectCreated(bytes32 indexed projectId, address indexed owner, address[] reviewers, uint8 threshold);
     event ProjectFundsDeposited(bytes32 indexed projectId, address indexed from, uint256 amount, uint256 availableBalance);
     event FundsWithdrawn(bytes32 indexed projectId, address indexed owner, uint256 amount, uint256 availableBalance);
     event ReportAccepted(
@@ -86,6 +91,8 @@ contract BountyLock {
         uint256 amount
     );
 
+    uint256 public constant MAX_REVIEWERS = 7;
+
     IERC20 public immutable rewardToken;
 
     mapping(bytes32 projectId => Project project) private _projects;
@@ -106,9 +113,11 @@ contract BountyLock {
         _entered = 1;
     }
 
-    function createProject(bytes32 projectId, address[3] calldata reviewers) external {
+    function createProject(bytes32 projectId, address[] calldata reviewers, uint8 threshold) external {
         if (projectId == bytes32(0)) revert InvalidProjectId();
         if (_projects[projectId].exists) revert ProjectAlreadyExists();
+        if (reviewers.length == 0 || reviewers.length > MAX_REVIEWERS) revert InvalidReviewerCount();
+        if (threshold == 0 || threshold > reviewers.length) revert InvalidThreshold();
         bool hasZeroAddress = false;
         bool hasDuplicate = false;
         for (uint256 i; i < reviewers.length; ++i) {
@@ -124,8 +133,9 @@ contract BountyLock {
         Project storage project = _projects[projectId];
         project.owner = msg.sender;
         project.reviewers = reviewers;
+        project.threshold = threshold;
         project.exists = true;
-        emit ProjectCreated(projectId, msg.sender, reviewers[0], reviewers[1], reviewers[2]);
+        emit ProjectCreated(projectId, msg.sender, reviewers, threshold);
     }
 
     function depositProjectFunds(bytes32 projectId, uint256 amount) external nonReentrant {
@@ -203,17 +213,30 @@ contract BountyLock {
         }
         emit VoteCast(projectId, reportId, msg.sender, approved, report.approvals, report.rejections);
 
-        if (report.approvals == 2) {
+        if (report.approvals == project.threshold) {
             report.status = ReportStatus.Paid;
             project.reservedBalance -= report.amount;
             rewardToken.safeTransfer(report.researcher, report.amount);
             emit ReportSettled(projectId, reportId, ReportStatus.Paid, report.researcher, report.amount);
-        } else if (report.rejections == 2) {
+        } else if (report.rejections > project.reviewers.length - project.threshold) {
             report.status = ReportStatus.Rejected;
             project.reservedBalance -= report.amount;
             project.availableBalance += report.amount;
             emit ReportSettled(projectId, reportId, ReportStatus.Rejected, report.researcher, report.amount);
         }
+    }
+
+    /// @notice After the deadline, anyone may close an undecided report; its reserve returns to the project.
+    function expireReport(bytes32 projectId, bytes32 reportId) external nonReentrant {
+        Project storage project = _getProject(projectId);
+        Report storage report = _getReport(reportKey(projectId, reportId));
+        if (report.status != ReportStatus.Pending) revert ReportNotPending();
+        if (block.timestamp <= report.deadline) revert DeadlineNotReached();
+
+        report.status = ReportStatus.Expired;
+        project.reservedBalance -= report.amount;
+        project.availableBalance += report.amount;
+        emit ReportSettled(projectId, reportId, ReportStatus.Expired, report.researcher, report.amount);
     }
 
     function withdrawAvailable(bytes32 projectId, uint256 amount) external nonReentrant {

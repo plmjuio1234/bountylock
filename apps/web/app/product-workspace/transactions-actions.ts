@@ -232,6 +232,11 @@ async function voteOnReport(report: Report, approved: boolean) {
       selectedProject.id,
     );
   }
-return { saveTransactionRecovery, recordTransactionStage, recordTransactionFailure, confirmAndSync, sendPreparedTransaction, runPreparedAction, recoverTransaction, amountInBaseUnits, depositFunds, withdrawFunds, acceptSelectedReport, voteOnReport };
+
+async function expireReport(report: Report) {
+    if (!selectedProject) return;
+    await runPreparedAction(`/api/reports/${report.id}/transactions/expire`, {}, selectedProject.id);
+  }
+return { saveTransactionRecovery, recordTransactionStage, recordTransactionFailure, confirmAndSync, sendPreparedTransaction, runPreparedAction, recoverTransaction, amountInBaseUnits, depositFunds, withdrawFunds, acceptSelectedReport, voteOnReport, expireReport };
 }
 export type TransactionsActions = ReturnType<typeof createTransactionsActions>;

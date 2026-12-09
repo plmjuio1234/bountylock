@@ -1,10 +1,22 @@
 "use client";
 
 import { Button, Input, Panel } from "../../components/ui";
-import { shortAddress } from "./shared";
+import { MAX_REVIEWERS, type ProjectCategory, type ProjectFields, majorityThreshold, projectCategories, shortAddress } from "./shared";
 
 import type { WorkspaceModel } from "./use-workspace-model";
-const reviewerSlots = [{ id: "reviewer-1", index: 0 }, { id: "reviewer-2", index: 1 }, { id: "reviewer-3", index: 2 }];
+
+const templateText = (category: ProjectCategory) => JSON.stringify(projectCategories[category].template, null, 2);
+
+function withCategory(current: ProjectFields, category: ProjectCategory): ProjectFields {
+  const untouched = current.conditions.trim() === "{}" || current.conditions === templateText(current.category);
+  return { ...current, category, conditions: untouched ? templateText(category) : current.conditions };
+}
+
+function withReviewers(current: ProjectFields, reviewers: ProjectFields["reviewers"]): ProjectFields {
+  const sizeChanged = reviewers.length !== current.reviewers.length;
+  const threshold = sizeChanged ? majorityThreshold(reviewers.length) : Math.min(current.threshold, reviewers.length);
+  return { ...current, reviewers, threshold };
+}
 
 export function WorkspaceForms({ model }: { model: WorkspaceModel }) {
   if (!model.authenticated) return null;
@@ -32,6 +44,20 @@ function ProjectCreation({ model }: { model: WorkspaceModel }) {
                     </Panel>
                   ) : (
                     <form className="bl-product__form" onSubmit={(event) => void createProject(event)}>
+                      <label className="bl-product__textarea-label">
+                        서비스 유형
+                        <select
+                          onChange={(event) => {
+                            const category = event.target.value as ProjectCategory;
+                            setProjectFields((current) => withCategory(current, category));
+                          }}
+                          value={projectFields.category}
+                        >
+                          {(Object.keys(projectCategories) as ProjectCategory[]).map((key) => (
+                            <option key={key} value={key}>{projectCategories[key].label}</option>
+                          ))}
+                        </select>
+                      </label>
                       <Input
                         label="프로젝트 이름"
                         maxLength={160}
@@ -59,21 +85,65 @@ function ProjectCreation({ model }: { model: WorkspaceModel }) {
                           value={projectFields.conditions}
                         />
                       </label>
-                      {reviewerSlots.map(({ id, index }) => (
-                        <Input
-                          autoCapitalize="off"
-                          autoComplete="off"
-                          key={id}
-                          label={`검토자 ${index + 1} 지갑 주소`}
-                          onChange={(event) => setProjectFields((current) => ({
-                            ...current,
-                            reviewers: current.reviewers.map((value, i) => i === index ? event.target.value : value),
-                          }))}
-                          placeholder="0x…"
-                          required
-                          value={projectFields.reviewers[index]}
-                        />
+                      {projectFields.reviewers.map((reviewer, index) => (
+                        <div className="bl-product__reviewer-slot" key={reviewer.key}>
+                          <Input
+                            autoCapitalize="off"
+                            autoComplete="off"
+                            label={`검토자 ${index + 1} 지갑 주소`}
+                            onChange={(event) => setProjectFields((current) => ({
+                              ...current,
+                              reviewers: current.reviewers.map((slot) => slot.key === reviewer.key ? { ...slot, address: event.target.value } : slot),
+                            }))}
+                            placeholder="0x…"
+                            required
+                            value={reviewer.address}
+                          />
+                          {projectFields.reviewers.length > 1 ? (
+                            <Button
+                              onClick={() => setProjectFields((current) => withReviewers(current, current.reviewers.filter((slot) => slot.key !== reviewer.key)))}
+                              variant="neutral"
+                            >
+                              검토자 {index + 1} 삭제
+                            </Button>
+                          ) : null}
+                        </div>
                       ))}
+                      {projectFields.reviewers.length < MAX_REVIEWERS ? (
+                        <Button
+                          onClick={() => setProjectFields((current) => withReviewers(current, [...current.reviewers, { key: crypto.randomUUID(), address: "" }]))}
+                          variant="neutral"
+                        >
+                          검토자 추가 (최대 {MAX_REVIEWERS}명)
+                        </Button>
+                      ) : null}
+                      <label className="bl-product__textarea-label">
+                        승인 기준
+                        <select
+                          onChange={(event) => {
+                            const threshold = Number(event.target.value);
+                            setProjectFields((current) => ({ ...current, threshold }));
+                          }}
+                          value={projectFields.threshold}
+                        >
+                          {Array.from({ length: projectFields.reviewers.length }, (_, i) => i + 1).map((count) => (
+                            <option key={count} value={count}>
+                              검토자 {projectFields.reviewers.length}명 중 {count}명 승인 시 지급
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="bl-product__check">
+                        <input
+                          checked={projectFields.isPublic}
+                          onChange={(event) => {
+                            const isPublic = event.target.checked;
+                            setProjectFields((current) => ({ ...current, isPublic }));
+                          }}
+                          type="checkbox"
+                        />
+                        공개 보드에 게시 (제출물 내용과 자금 내역은 공개하지 않음)
+                      </label>
                       <Button disabled={sendingTransaction || transactionBusy || projectActionBusy} type="submit" variant="primary">
                         {sendingTransaction ? "지갑 확인 중" : "프로젝트 생성"}
                       </Button>

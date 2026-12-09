@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button, Panel } from "../../components/ui";
 import { AcceptDialog } from "./accept-dialog";
 import { InboxDetail } from "./inbox-detail";
+import { PublicBoard } from "./public-board";
 import { ReportSort, reportSortOptions, shortAddress } from "./shared";
 import { TransactionFeedback } from "./transaction-feedback";
 import type { WorkspaceModel } from "./use-workspace-model";
@@ -24,7 +25,14 @@ export function InboxScreen({ model }: { model: WorkspaceModel }) {
           <InboxHeading model={model} />
           <SectionNav className="secnav" model={model} />
           <TransactionFeedback model={model} />
-          <InboxBody model={model} />
+          {model.section === "board" ? (
+            <PublicBoard
+              onSubmitTo={(projectId) => {
+                model.setReportProjectId(projectId);
+                model.setSection("inbox");
+              }}
+            />
+          ) : <InboxBody model={model} />}
           <WorkspaceForms model={model} />
         </section>
         <InboxDetail model={model} onOpenAccept={() => setAcceptOpen(true)} />
@@ -75,6 +83,9 @@ function InboxRail({ model }: { model: WorkspaceModel }) {
       <h6>제보</h6>
       <button aria-current={section === "inbox" ? "page" : undefined} className={`ln${section === "inbox" ? " on" : ""}`} onClick={() => setSection("inbox")} type="button">
         전체<span className="num">{value(reports.length)}</span>
+      </button>
+      <button aria-current={section === "board" ? "page" : undefined} className={`ln${section === "board" ? " on" : ""}`} onClick={() => setSection("board")} type="button">
+        공개 보드
       </button>
       <span className="ln">새 제보<span className="num">{value(count(["submitted", "received"]))}</span></span>
       <span className="ln">투표 중<span className="num">{value(count(["pending", "accepted"]))}</span></span>

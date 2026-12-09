@@ -25,7 +25,7 @@ test("login challenge binds origin, checksum address, chain and nonce", async ()
 test("server ABI names the compiled BountyLock transaction and event surface", () => {
   assert.deepEqual(
     bountyLockAbi.filter((item) => item.type === "function").map((item) => item.name),
-    ["createProject", "depositProjectFunds", "acceptReportAndReserve", "castVote", "withdrawAvailable", "getProject", "getReport", "getVote", "reportKey", "rewardToken"],
+    ["createProject", "depositProjectFunds", "acceptReportAndReserve", "castVote", "expireReport", "withdrawAvailable", "getProject", "getReport", "getVote", "reportKey", "rewardToken"],
   );
   assert.deepEqual(
     bountyLockAbi.filter((item) => item.type === "event").map((item) => item.name).sort(),

@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useConnect, useConnection, useConnectors, useDisconnect, usePublicClient, useSendTransaction, useSignMessage, useSwitchChain } from "wagmi";
 import { ApiRequestError, apiRequest, readCsrfCookie } from "../../lib/api";
 import { useRuntimeConfig } from "../providers";
-import { Project, Report, ReportDetail, Attachment, ChainHistory, ReportSort, AuthState, RemoteState, WorkspaceSection, ProjectDraft, TransactionRecovery, erc20BalanceAbi, errorMessage } from "./shared";
+import { Project, Report, ReportDetail, Attachment, ChainHistory, ReportSort, AuthState, RemoteState, WorkspaceSection, ProjectDraft, ProjectFields, TransactionRecovery, MAX_REVIEWERS, emptyProjectFields, erc20BalanceAbi, errorMessage } from "./shared";
 
 export function useWorkspaceState({ identityRef }: { identityRef: { current: string | null } }) {
 const runtime = useRuntimeConfig();
@@ -55,6 +55,11 @@ const [selectedProjectId, setSelectedProjectId] = useState("");
 const [selectedReportId, setSelectedReportId] = useState("");
 
 const [section, setSection] = useState<WorkspaceSection>("inbox");
+const [now, setNow] = useState(() => Date.now());
+useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
 const [projectActionError, setProjectActionError] = useState<string | null>(null);
 
@@ -62,7 +67,7 @@ const [projectActionStatus, setProjectActionStatus] = useState<string | null>(nu
 
 const [projectDraft, setProjectDraft] = useState<ProjectDraft | null>(null);
 
-const [projectFields, setProjectFields] = useState({ title: "", description: "", conditions: "{}", reviewers: ["", "", ""] });
+const [projectFields, setProjectFields] = useState<ProjectFields>(emptyProjectFields);
 
 const [reportProjectId, setReportProjectId] = useState("");
 
@@ -328,7 +333,9 @@ useEffect(() => {
       if (
         /^0x[0-9a-f]{64}$/i.test(draft.projectId) &&
         /^0x[0-9a-f]{64}$/i.test(draft.txHash) &&
-        Array.isArray(draft.reviewers) && draft.reviewers.length === 3 &&
+        Array.isArray(draft.reviewers) && draft.reviewers.length >= 1 && draft.reviewers.length <= MAX_REVIEWERS &&
+        Number.isInteger(draft.threshold) && draft.threshold >= 1 && draft.threshold <= draft.reviewers.length &&
+        typeof draft.category === "string" && typeof draft.isPublic === "boolean" &&
         typeof draft.title === "string" && typeof draft.description === "string"
       ) queueMicrotask(() => {
         if (identityRef.current === identity) setProjectDraft(draft);
@@ -356,7 +363,9 @@ const title = section === "inbox"
     ? "제보함"
     : section === "settings"
       ? "프로젝트 설정"
-      : "보상 및 자금";
-return { runtime, connection, connectors, connectAsync, connecting, disconnectAsync, disconnecting, signMessageAsync, signing, switchChainAsync, switchingChain, sendTransactionAsync, sendingTransaction, publicClient, address, chainId, identity, authRequestControllerRef, session, setSession, sessionRetry, setSessionRetry, authActionError, setAuthActionError, projectsRemote, setProjectsRemote, reportsRemote, setReportsRemote, detailRemote, setDetailRemote, historyRemote, setHistoryRemote, walletBalanceRemote, setWalletBalanceRemote, selectedProjectId, setSelectedProjectId, selectedReportId, setSelectedReportId, section, setSection, projectActionError, setProjectActionError, projectActionStatus, setProjectActionStatus, projectDraft, setProjectDraft, projectFields, setProjectFields, reportProjectId, setReportProjectId, reportFields, setReportFields, reportFileInput, reportActionError, setReportActionError, reportActionStatus, setReportActionStatus, submittingReport, setSubmittingReport, pendingReport, setPendingReport, recoveryFile, setRecoveryFile, recoveryFileInput, reportSearch, setReportSearch, reportSort, setReportSort, refreshVersion, setRefreshVersion, walletBalanceRefreshVersion, setWalletBalanceRefreshVersion, transactionBusy, setTransactionBusy, transactionLock, transactionStageRef, transactionRecovery, setTransactionRecovery, financeAmount, setFinanceAmount, acceptAmount, setAcceptAmount, acceptDeadline, setAcceptDeadline, transactionError, setTransactionError, transactionSteps, setTransactionSteps, transactionStatus, setTransactionStatus, currentSession, authenticated, connected, walletBalanceKey, walletBalance, authStatus, projectsKey, projects, selectedProject, selectedProjectIdForQuery, reportProjectIdCandidate, reportProjectIdForAction, pendingReportKey, pendingReportId, projectReportsKey, reports, selectedReport, selectedReportIdForQuery, reportDetailKey, reportDetail, reportHistoryKey, reportHistory, hasVotedOnSelectedReport, isOwner, isReviewer, canSeeProjectFinance, projectActionBusy, projectOptions, sortedReports, title, identityRef };
+      : section === "board"
+        ? "공개 보드"
+        : "보상 및 자금";
+return { now, runtime, connection, connectors, connectAsync, connecting, disconnectAsync, disconnecting, signMessageAsync, signing, switchChainAsync, switchingChain, sendTransactionAsync, sendingTransaction, publicClient, address, chainId, identity, authRequestControllerRef, session, setSession, sessionRetry, setSessionRetry, authActionError, setAuthActionError, projectsRemote, setProjectsRemote, reportsRemote, setReportsRemote, detailRemote, setDetailRemote, historyRemote, setHistoryRemote, walletBalanceRemote, setWalletBalanceRemote, selectedProjectId, setSelectedProjectId, selectedReportId, setSelectedReportId, section, setSection, projectActionError, setProjectActionError, projectActionStatus, setProjectActionStatus, projectDraft, setProjectDraft, projectFields, setProjectFields, reportProjectId, setReportProjectId, reportFields, setReportFields, reportFileInput, reportActionError, setReportActionError, reportActionStatus, setReportActionStatus, submittingReport, setSubmittingReport, pendingReport, setPendingReport, recoveryFile, setRecoveryFile, recoveryFileInput, reportSearch, setReportSearch, reportSort, setReportSort, refreshVersion, setRefreshVersion, walletBalanceRefreshVersion, setWalletBalanceRefreshVersion, transactionBusy, setTransactionBusy, transactionLock, transactionStageRef, transactionRecovery, setTransactionRecovery, financeAmount, setFinanceAmount, acceptAmount, setAcceptAmount, acceptDeadline, setAcceptDeadline, transactionError, setTransactionError, transactionSteps, setTransactionSteps, transactionStatus, setTransactionStatus, currentSession, authenticated, connected, walletBalanceKey, walletBalance, authStatus, projectsKey, projects, selectedProject, selectedProjectIdForQuery, reportProjectIdCandidate, reportProjectIdForAction, pendingReportKey, pendingReportId, projectReportsKey, reports, selectedReport, selectedReportIdForQuery, reportDetailKey, reportDetail, reportHistoryKey, reportHistory, hasVotedOnSelectedReport, isOwner, isReviewer, canSeeProjectFinance, projectActionBusy, projectOptions, sortedReports, title, identityRef };
 }
 export type WorkspaceState = ReturnType<typeof useWorkspaceState>;

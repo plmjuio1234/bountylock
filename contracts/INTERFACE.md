@@ -11,10 +11,11 @@ Amounts are token base units. The contract rejects zero amounts, zero project/re
 ```solidity
 constructor(IERC20 rewardToken_)
 IERC20 rewardToken()
-createProject(bytes32 projectId, address[3] reviewers)
+createProject(bytes32 projectId, address[] reviewers, uint8 threshold)
 depositProjectFunds(bytes32 projectId, uint256 amount)
 acceptReportAndReserve(bytes32 projectId, bytes32 reportId, address researcher, bytes32 reportHash, uint256 amount, uint64 deadline)
 castVote(bytes32 projectId, bytes32 reportId, bool approved)
+expireReport(bytes32 projectId, bytes32 reportId)
 withdrawAvailable(bytes32 projectId, uint256 amount)
 getProject(bytes32 projectId) returns (Project)
 getReport(bytes32 projectId, bytes32 reportId) returns (Report)
@@ -22,18 +23,19 @@ getVote(bytes32 projectId, bytes32 reportId, address reviewer) returns (Vote)
 reportKey(bytes32 projectId, bytes32 reportId) returns (bytes32)
 ```
 
-`createProject` assigns `msg.sender` as immutable project owner and records exactly three nonzero, distinct reviewers. A project owner can deposit approved ERC-20 tokens and can withdraw only its available balance. Deposits compare the contract's balance delta with the requested amount; transfer-fee or otherwise non-standard transfer behavior reverts.
+`createProject` assigns `msg.sender` as immutable project owner and records 1 to `MAX_REVIEWERS` (7) nonzero, distinct reviewers and an approval `threshold` between 1 and the reviewer count. A project owner can deposit approved ERC-20 tokens and can withdraw only its available balance. Deposits compare the contract's balance delta with the requested amount; transfer-fee or otherwise non-standard transfer behavior reverts.
 
 Only the project owner can accept a report. Acceptance requires a positive amount within available funds and reserves it immediately; there is no contract call for off-chain report submission. The report binds `projectId`, `reportId`, `researcher`, `reportHash`, amount, and deadline. Report IDs cannot be accepted twice within the same project.
 
-Only one of the three assigned reviewers may cast one vote per report. The boolean `approved` is the reviewer's decision. Two approvals set status to `Paid` and transfer the reserved tokens to the researcher. Two rejections set status to `Rejected` and move the reserve back to that project's available balance. No external refund is made. A 1-1 split remains pending for the third vote. Deadline passage does not change status or unlock funds; the assigned reviewers may still vote later. A settled report cannot be voted on or settled a second time.
+Each assigned reviewer may cast one vote per report. The boolean `approved` is the reviewer's decision. When approvals reach `threshold`, status becomes `Paid` and the reserved tokens transfer to the researcher. When rejections exceed `reviewers.length - threshold` (approval is no longer reachable), status becomes `Rejected` and the reserve moves back to that project's available balance. No external refund is made. Deadline passage alone does not change status; reviewers may still vote until someone calls `expireReport`. After the deadline, any account may call `expireReport` on a pending report: status becomes `Expired` and the reserve returns to the project's available balance. A settled report cannot be voted on or settled a second time.
 
 ### Returned struct field order
 
 ```solidity
 struct Project {
     address owner;
-    address[3] reviewers;
+    address[] reviewers;
+    uint8 threshold;
     uint256 availableBalance;
     uint256 reservedBalance;
     bool exists;
@@ -51,13 +53,13 @@ struct Report {
 }
 ```
 
-`ReportStatus` ABI values: `0 None` (unknown report), `1 Pending`, `2 Paid`, `3 Rejected`. `Vote` ABI values: `0 None`, `1 Approve`, `2 Reject`. An unknown project makes `getProject` revert; an unknown report returns its all-zero/default struct from `getReport`.
+`ReportStatus` ABI values: `0 None` (unknown report), `1 Pending`, `2 Paid`, `3 Rejected`, `4 Expired`. `Vote` ABI values: `0 None`, `1 Approve`, `2 Reject`. An unknown project makes `getProject` revert; an unknown report returns its all-zero/default struct from `getReport`.
 
 ## Events
 
 | Event | Indexed fields | Non-indexed fields |
 | --- | --- | --- |
-| `ProjectCreated(bytes32 projectId, address owner, address reviewer0, address reviewer1, address reviewer2)` | `projectId`, `owner` | `reviewer0`, `reviewer1`, `reviewer2` |
+| `ProjectCreated(bytes32 projectId, address owner, address[] reviewers, uint8 threshold)` | `projectId`, `owner` | `reviewers`, `threshold` |
 | `ProjectFundsDeposited(bytes32 projectId, address from, uint256 amount, uint256 availableBalance)` | `projectId`, `from` | `amount`, `availableBalance` |
 | `FundsWithdrawn(bytes32 projectId, address owner, uint256 amount, uint256 availableBalance)` | `projectId`, `owner` | `amount`, `availableBalance` |
 | `ReportAccepted(bytes32 projectId, bytes32 reportId, address researcher, bytes32 reportHash, uint256 amount, uint64 deadline)` | `projectId`, `reportId`, `researcher` | `reportHash`, `amount`, `deadline` |
@@ -66,7 +68,7 @@ struct Report {
 
 ## Reverts
 
-Custom errors in `BountyLock` ABI: `ZeroAddress`, `InvalidProjectId`, `InvalidReportId`, `InvalidReportHash`, `InvalidReviewer`, `DuplicateReviewer`, `ProjectAlreadyExists`, `ProjectNotFound`, `ReportAlreadyExists`, `ReportNotFound`, `ReportNotPending`, `NotProjectOwner`, `NotReviewer`, `AlreadyVoted`, `InvalidAmount`, `InvalidDeadline`, `InsufficientAvailableBalance`, `UnsupportedTokenBehavior`, and `ReentrantCall`.
+Custom errors in `BountyLock` ABI: `ZeroAddress`, `InvalidProjectId`, `InvalidReportId`, `InvalidReportHash`, `InvalidReviewer`, `InvalidReviewerCount`, `InvalidThreshold`, `DuplicateReviewer`, `ProjectAlreadyExists`, `ProjectNotFound`, `ReportAlreadyExists`, `ReportNotFound`, `ReportNotPending`, `NotProjectOwner`, `NotReviewer`, `AlreadyVoted`, `InvalidAmount`, `InvalidDeadline`, `DeadlineNotReached`, `InsufficientAvailableBalance`, `UnsupportedTokenBehavior`, and `ReentrantCall`.
 
 All state-changing actions are direct sender-authorized calls; this interface uses no signatures or relayed nonces.
 
