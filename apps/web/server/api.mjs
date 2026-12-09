@@ -88,7 +88,7 @@ async function requireSession(request, { mutation = false } = {}) {
   return { address: result.rows[0].address, chainId: Number(result.rows[0].chain_id), settings };
 }
 
-async function requireSynced() {
+async function requireSynced({ allowBehind = false } = {}) {
   const { chainId, contractAddress } = config();
   const result = await db().query(
     `SELECT last_processed_block, last_block_hash, reset_detected
@@ -102,7 +102,7 @@ async function requireSynced() {
     await db().query("UPDATE chain_sync_cursors SET reset_detected = true, updated_at = now() WHERE chain_id = $1 AND contract_address = $2", [chainId, contractAddress.toLowerCase()]);
     fail(503, "The configured chain is behind the persisted cursor; projection is marked stale.");
   }
-  if (latest > last) fail(503, "Chain projection is behind the latest confirmed block; POST /api/sync before reading current chain state.");
+  if (latest > last && !allowBehind) fail(503, "Chain projection is behind the latest confirmed block; POST /api/sync before reading current chain state.");
   const canonical = await chain().getBlock({ blockNumber: last });
   if (canonical.hash.toLowerCase() !== result.rows[0].last_block_hash.toLowerCase()) {
     await db().query("UPDATE chain_sync_cursors SET reset_detected = true, updated_at = now() WHERE chain_id = $1 AND contract_address = $2", [chainId, contractAddress.toLowerCase()]);
@@ -135,6 +135,9 @@ const projectView = (row, { includeFinance = true } = {}) => ({
   id: hex32(row.project_id),
   owner: row.owner,
   reviewers: row.reviewers,
+  threshold: Number(row.threshold),
+  category: row.category,
+  isPublic: row.is_public,
   title: row.title,
   description: row.description,
   conditions: row.conditions,
@@ -157,6 +160,33 @@ const reportView = (row) => ({
   status: row.status,
 });
 
+const MAX_REVIEWERS = 7;
+const CATEGORIES = new Set(["bug_bounty", "contest", "delivery", "bounty_request"]);
+const sameAddresses = (left, right) => left.length === right.length &&
+  left.every((address, i) => address.toLowerCase() === right[i].toLowerCase());
+
+function requirePanel(body) {
+  if (!Array.isArray(body.reviewers) || body.reviewers.length < 1 || body.reviewers.length > MAX_REVIEWERS ||
+      !body.reviewers.every((address) => isAddress(address, { strict: false }))) {
+    fail(400, `reviewers must contain 1 to ${MAX_REVIEWERS} valid addresses.`);
+  }
+  const reviewers = body.reviewers.map(normalizeAddress);
+  if (new Set(reviewers.map((a) => a.toLowerCase())).size !== reviewers.length || reviewers.some((a) => /^0x0{40}$/i.test(a))) {
+    fail(400, "reviewer addresses must be nonzero and distinct.");
+  }
+  const threshold = body.threshold === undefined ? Math.floor(reviewers.length / 2) + 1 : Number(body.threshold);
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > reviewers.length) {
+    fail(400, "threshold must be an integer between 1 and the number of reviewers.");
+  }
+  return { reviewers, threshold };
+}
+
+function requireCategory(value) {
+  if (value === undefined) return "bug_bounty";
+  if (!CATEGORIES.has(value)) fail(400, "category must be one of bug_bounty, contest, delivery, bounty_request.");
+  return value;
+}
+
 function requireText(value, label, max) {
   if (typeof value !== "string" || !value.trim() || value.length > max) fail(400, `${label} must contain 1 to ${max} characters.`);
   return value.trim();
@@ -176,11 +206,11 @@ async function decodeProjectCreated(receipt, expected) {
     try {
       const decoded = decodeEventLog({ abi: bountyLockAbi, data: log.data, topics: log.topics });
       if (decoded.eventName !== "ProjectCreated") continue;
-      const { projectId, owner, reviewer0, reviewer1, reviewer2 } = decoded.args;
+      const { projectId, owner, reviewers, threshold } = decoded.args;
       if (projectId.toLowerCase() !== expected.projectId || owner.toLowerCase() !== expected.owner.toLowerCase()) continue;
-      if ([reviewer0, reviewer1, reviewer2].some((a, i) => a.toLowerCase() !== expected.reviewers[i].toLowerCase())) continue;
+      if (!sameAddresses(reviewers, expected.reviewers) || threshold !== expected.threshold) continue;
       const state = await chain().readContract({ address: contractAddress, abi: bountyLockAbi, functionName: "getProject", args: [projectId], blockNumber: receipt.blockNumber });
-      if (!state.exists || state.owner.toLowerCase() !== expected.owner.toLowerCase() || state.reviewers.some((a, i) => a.toLowerCase() !== expected.reviewers[i].toLowerCase())) continue;
+      if (!state.exists || state.owner.toLowerCase() !== expected.owner.toLowerCase() || !sameAddresses(state.reviewers, expected.reviewers) || state.threshold !== expected.threshold) continue;
       return log;
     } catch (error) {
       if (error instanceof ApiError) throw error;
@@ -260,9 +290,10 @@ async function transactionPayload(functionName, args) {
 async function createProject(request, session) {
   const body = await jsonBody(request);
   const projectId = getId(body.projectId);
-  if (!Array.isArray(body.reviewers) || body.reviewers.length !== 3 || !body.reviewers.every((address) => isAddress(address, { strict: false }))) fail(400, "reviewers must contain exactly three valid addresses.");
-  const reviewers = body.reviewers.map(normalizeAddress);
-  if (new Set(reviewers.map((x) => x.toLowerCase())).size !== 3 || reviewers.some((x) => x === "0x0000000000000000000000000000000000000000")) fail(400, "reviewer addresses must be nonzero and distinct.");
+  const { reviewers, threshold } = requirePanel(body);
+  const category = requireCategory(body.category);
+  if (body.isPublic !== undefined && typeof body.isPublic !== "boolean") fail(400, "isPublic must be boolean.");
+  const isPublic = body.isPublic ?? false;
   const title = requireText(body.title, "title", 160);
   const description = typeof body.description === "string" ? body.description.slice(0, 5000) : "";
   if (body.conditions === null || typeof body.conditions !== "object" || Array.isArray(body.conditions)) fail(400, "conditions must be an object.");
@@ -273,14 +304,14 @@ async function createProject(request, session) {
   let receipt;
   try { receipt = await chain().getTransactionReceipt({ hash: body.txHash }); } catch { fail(400, "Project creation transaction is not mined or unavailable."); }
   if (receipt.from.toLowerCase() !== session.address.toLowerCase()) fail(403, "Project creation sender does not match the authenticated wallet.");
-  const log = await decodeProjectCreated(receipt, { projectId, owner: session.address, reviewers });
+  const log = await decodeProjectCreated(receipt, { projectId, owner: session.address, reviewers, threshold });
   const latestBlock = await chain().getBlockNumber({ cacheTime: 0 });
   const state = await chain().readContract({
     address: config().contractAddress, abi: bountyLockAbi, functionName: "getProject",
     args: [projectId], blockNumber: latestBlock,
   });
   if (!state.exists || state.owner.toLowerCase() !== session.address.toLowerCase() ||
-      state.reviewers.some((address, i) => address.toLowerCase() !== reviewers[i].toLowerCase())) {
+      !sameAddresses(state.reviewers, reviewers) || state.threshold !== threshold) {
     fail(409, "Current on-chain project state does not match the verified creation event.");
   }
   const client = await db().connect();
@@ -290,9 +321,9 @@ async function createProject(request, session) {
     await client.query("BEGIN");
     const inserted = await client.query(
       `INSERT INTO projects
-         (project_id, owner, reviewers, title, description, conditions, creation_tx_hash, available_balance, reserved_balance, chain_exists)
-       VALUES ($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7, $8, $9, true) RETURNING *`,
-      [projectIdBytes(projectId), session.address, JSON.stringify(reviewers), title, description, JSON.stringify(body.conditions), body.txHash.toLowerCase(), state.availableBalance.toString(), state.reservedBalance.toString()],
+         (project_id, owner, reviewers, threshold, category, is_public, title, description, conditions, creation_tx_hash, available_balance, reserved_balance, chain_exists)
+       VALUES ($1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12, true) RETURNING *`,
+      [projectIdBytes(projectId), session.address, JSON.stringify(reviewers), threshold, category, isPublic, title, description, JSON.stringify(body.conditions), body.txHash.toLowerCase(), state.availableBalance.toString(), state.reservedBalance.toString()],
     );
     await client.query(
       `UPDATE chain_events SET projection_status = 'applied', projection_error = NULL
@@ -312,8 +343,8 @@ async function createProject(request, session) {
       const row = existing.rows[0];
       if (!row || row.project_id.toString("hex") !== projectId.slice(2) ||
           row.owner.toLowerCase() !== session.address.toLowerCase() ||
-          row.reviewers.length !== reviewers.length ||
-          row.reviewers.some((address, index) => address.toLowerCase() !== reviewers[index].toLowerCase()) ||
+          !sameAddresses(row.reviewers, reviewers) || Number(row.threshold) !== threshold ||
+          row.category !== category || row.is_public !== isPublic ||
           row.title !== title || row.description !== description ||
           !isDeepStrictEqual(row.conditions, body.conditions) ||
           row.creation_tx_hash !== body.txHash.toLowerCase()) {
@@ -475,6 +506,13 @@ async function prepareAction(path, request, session) {
     const { approved } = body;
     return response(200, { transaction: await transactionPayload("castVote", [hex32(report.project_id), hex32(report.report_id), approved]) });
   }
+  if (parts[2] === "reports" && parts[4] === "transactions" && parts[5] === "expire") {
+    const report = await reportFor(getId(parts[3]), session.address);
+    if (report.status !== "pending") fail(409, "Only a pending on-chain report can be closed after its deadline.");
+    const latest = await client.getBlock({ blockTag: "latest" });
+    if (latest.timestamp <= BigInt(report.deadline)) fail(409, "The review deadline has not passed yet.");
+    return response(200, { transaction: await transactionPayload("expireReport", [hex32(report.project_id), hex32(report.report_id)]) });
+  }
   return null;
 }
 
@@ -504,6 +542,26 @@ async function dispatch(request) {
   }
   if (path === "/api/auth/challenge" && method === "POST") return challenge(request);
   if (path === "/api/auth/verify" && method === "POST") return verify(request);
+  if (path === "/api/board" && method === "GET") {
+    const sync = await requireSynced({ allowBehind: true });
+    const category = url.searchParams.get("category");
+    if (category !== null && !CATEGORIES.has(category)) fail(400, "Unknown category.");
+    const result = await db().query(
+      `SELECT p.*, (SELECT count(*)::integer FROM reports r WHERE r.project_id = p.project_id) AS submission_count
+         FROM projects p WHERE p.is_public AND ($1::text IS NULL OR p.category = $1)
+        ORDER BY p.created_at DESC LIMIT 100`,
+      [category],
+    );
+    return response(200, {
+      projects: result.rows.map((row) => ({
+        ...projectView(row, { includeFinance: false }),
+        reviewers: undefined,
+        reviewerCount: row.reviewers.length,
+        submissionCount: row.submission_count,
+      })),
+      syncedThrough: sync.lastProcessedBlock,
+    });
+  }
 
   const session = await requireSession(request, { mutation: !["GET", "HEAD", "OPTIONS"].includes(method) });
   if (path === "/api/auth/session" && method === "GET") return response(200, { address: session.address, chainId: session.chainId });
@@ -545,10 +603,8 @@ async function dispatch(request) {
   if (path === "/api/projects/prepare" && method === "POST") {
     const body = await jsonBody(request);
     const projectId = getId(body.projectId);
-    if (!Array.isArray(body.reviewers) || body.reviewers.length !== 3 || !body.reviewers.every((address) => isAddress(address, { strict: false }))) fail(400, "reviewers must contain exactly three valid addresses.");
-    const reviewers = body.reviewers.map(normalizeAddress);
-    if (new Set(reviewers.map((a) => a.toLowerCase())).size !== 3 || reviewers.some((a) => /^0x0{40}$/i.test(a))) fail(400, "reviewer addresses must be nonzero and distinct.");
-    return response(200, { transaction: await transactionPayload("createProject", [projectId, reviewers]) });
+    const { reviewers, threshold } = requirePanel(body);
+    return response(200, { transaction: await transactionPayload("createProject", [projectId, reviewers, threshold]) });
   }
   if (path === "/api/projects" && method === "POST") return createProject(request, session);
   if (path === "/api/projects" && method === "PATCH") fail(405, "Use PATCH /api/projects/{projectId} to update a project.");
@@ -605,7 +661,13 @@ async function dispatch(request) {
     const description = body.description === undefined ? project.description : (typeof body.description === "string" && body.description.length <= 5000 ? body.description : fail(400, "description exceeds 5000 characters."));
     const conditions = body.conditions === undefined ? project.conditions : body.conditions;
     if (conditions === null || typeof conditions !== "object" || Array.isArray(conditions) || Buffer.byteLength(JSON.stringify(conditions)) > 16_384) fail(400, "conditions must be an object no larger than 16 KB.");
-    const updated = await db().query("UPDATE projects SET title = $2, description = $3, conditions = $4::jsonb WHERE project_id = $1 RETURNING *", [project.project_id, title, description, JSON.stringify(conditions)]);
+    const category = body.category === undefined ? project.category : requireCategory(body.category);
+    if (body.isPublic !== undefined && typeof body.isPublic !== "boolean") fail(400, "isPublic must be boolean.");
+    const isPublic = body.isPublic ?? project.is_public;
+    const updated = await db().query(
+      "UPDATE projects SET title = $2, description = $3, conditions = $4::jsonb, category = $5, is_public = $6 WHERE project_id = $1 RETURNING *",
+      [project.project_id, title, description, JSON.stringify(conditions), category, isPublic],
+    );
     return response(200, { project: projectView(updated.rows[0]), syncedThrough: sync.lastProcessedBlock });
   }
 
